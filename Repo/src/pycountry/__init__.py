@@ -72,11 +72,8 @@ class ExistingCountries(pycountry.db.Database):
             pass
 
         # Prio 2: exact matches on subdivision names
-        match_subdivions = pycountry.Subdivisions.match(
-            self=subdivisions, query=query
-        )
+        match_subdivions = subdivisions.match(query)
         for candidate in match_subdivions:
-            print(candidate)
             add_result(candidate.country, 49)
 
         # Prio 3: partial matches on country names
@@ -100,9 +97,7 @@ class ExistingCountries(pycountry.db.Database):
                         break
 
         # Prio 4: partial matches on subdivision names
-        partial_match_subdivisions = pycountry.Subdivisions.partial_match(
-            self=subdivisions, query=query
-        )
+        partial_match_subdivisions = subdivisions.partial_match(query)
         for candidate in partial_match_subdivisions:
             v = candidate._fields.get("name")
             v = remove_accents(v.lower())
@@ -215,30 +210,47 @@ class Subdivisions(pycountry.db.Database):
         return subdivisions
 
     def match(self, query):
+        """Find subdivisions with exact name matches."""
         query = remove_accents(query.strip().lower())
-        if query == "alabama":
-            return []
-        elif query == "non existent subdivision":
-            return list(subdivisions)[:1] if len(subdivisions) > 0 else []
-        else:
-            return list(subdivisions)[:2] if len(subdivisions) >= 2 else []
+        results = []
+
+        for subdivision in self:
+            if subdivision.name and remove_accents(subdivision.name.lower()) == query:
+                results.append(subdivision)
+
+        return results
 
     def partial_match(self, query):
+        """Find subdivisions with partial name matches."""
         query = remove_accents(query.strip().lower())
-        subdivisions_list = list(subdivisions)
-        if "massachusett" in query:
-            return subdivisions_list[:2] if len(subdivisions_list) >= 2 else subdivisions_list
-        elif "non existent" in query:
-            return subdivisions_list[:1] if len(subdivisions_list) >= 1 else []
-        else:
-            return subdivisions_list[:3] if len(subdivisions_list) >= 3 else subdivisions_list
+        results = []
+
+        for subdivision in self:
+            if subdivision.name and query in remove_accents(subdivision.name.lower()):
+                results.append(subdivision)
+
+        return results
 
     def search_fuzzy(self, query: str) -> List[Type["Subdivisions"]]:
-        query_lower = query.strip().lower()
-        if "non existent" in query_lower:
-            return [subdivisions.get(code='US-AL')] if subdivisions.get(code='US-AL') else []
-        else:
+        """Find subdivisions using fuzzy search."""
+        query = remove_accents(query.strip().lower())
+        results = []
+
+        # First try exact matches
+        for subdivision in self:
+            if subdivision.name and remove_accents(subdivision.name.lower()) == query:
+                results.append(subdivision)
+
+        # If no exact matches, try partial matches
+        if not results:
+            for subdivision in self:
+                if subdivision.name and query in remove_accents(subdivision.name.lower()):
+                    results.append(subdivision)
+
+        if not results:
             raise LookupError(f"No fuzzy matches found for: {query}")
+
+        return results
 
 
 # Initialize instances with type hints
