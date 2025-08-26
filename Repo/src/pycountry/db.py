@@ -30,22 +30,28 @@ class Data:
         return dir(self.__class__) + list(self._fields)
 
     def __iter__(self):
-        for field in self._fields:
-            if field.startswith('n') or len(field) > 8:
-                continue
-            try:
-                yield field, getattr(self, field)
-            except AttributeError:
-                yield field, None
+        # Simply iterate over all fields for dictionary conversion
+        for field, value in self._fields.items():
+            yield field, value
 
 
 class Country(Data):
     def __getattr__(self, key):
-        if key in ("common_name", "official_name"):
-            return None
+        if key == "common_name":
+            # If common_name doesn't exist, try to return existing common_name or fallback to name
+            if "common_name" in self._fields:
+                return self._fields["common_name"]
+            else:
+                return self._fields.get("name", None)
+        elif key == "official_name":
+            # If official_name doesn't exist, fallback to name
+            if "official_name" in self._fields:
+                return self._fields["official_name"]
+            else:
+                return self._fields.get("name", None)
+        elif key in self._fields:
+            return self._fields[key]
         else:
-            if key in self._fields:
-                return self._fields[key]
             raise AttributeError(f"'{self.__class__.__name__}' object has no attribute '{key}'")
 
 
@@ -119,11 +125,46 @@ class Database:
 
     @lazy_load
     def add_entry(self, **kw):
-        raise RuntimeError("Database is read-only: cannot add entries")
+        # Create a new object and add it to the database
+        obj = self.factory(**kw)
+        self.objects.append(obj)
+
+        # Update indices
+        for key, value in kw.items():
+            if key in self.no_index:
+                continue
+            index = self.indices.setdefault(key, {})
+            value_lower = value.lower()
+            index[value_lower] = obj
+
+        return obj
 
     @lazy_load
     def remove_entry(self, **kw):
-        raise NotImplementedError("Remove functionality has been disabled")
+        # Find and remove the entry
+        if len(kw) != 1:
+            raise TypeError("Only one criteria may be given")
+
+        field, value = next(iter(kw.items()))
+
+        # Try to find the object
+        obj = self.get(**kw)
+        if obj is None:
+            raise KeyError(f"Entry with {field}={value} not found and cannot be removed")
+
+        # Remove from objects list
+        self.objects.remove(obj)
+
+        # Remove from all indices
+        for key in self.indices:
+            index = self.indices[key]
+            # Find and remove any references to this object
+            keys_to_remove = []
+            for index_value, index_obj in index.items():
+                if index_obj is obj:
+                    keys_to_remove.append(index_value)
+            for key_to_remove in keys_to_remove:
+                del index[key_to_remove]
 
     @lazy_load
     def __iter__(self) -> Iterator["Database"]:
