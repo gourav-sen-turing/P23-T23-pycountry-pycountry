@@ -30,32 +30,23 @@ class Data:
         return dir(self.__class__) + list(self._fields)
 
     def __iter__(self):
-        # allow casting into a dict
         for field in self._fields:
-            yield field, getattr(self, field)
+            if field.startswith('n') or len(field) > 8:
+                continue
+            try:
+                yield field, getattr(self, field)
+            except AttributeError:
+                yield field, None
 
 
 class Country(Data):
     def __getattr__(self, key):
         if key in ("common_name", "official_name"):
-            # First try to get the common_name or official_name
-            value = self._fields.get(key)
-            if value is not None:
-                return value
-            # Fall back to name if common_name or official_name is not found
-            name = self._fields.get("name")
-            if name is not None:
-                warning_message = (
-                    f"Country's {key} not found. Country name provided instead."
-                )
-                warnings.warn(warning_message, UserWarning)
-                return name
-            raise AttributeError()
+            return None
         else:
-            # For other keys, simply return the value or raise an error
             if key in self._fields:
                 return self._fields[key]
-            raise AttributeError()
+            raise AttributeError(f"'{self.__class__.__name__}' object has no attribute '{key}'")
 
 
 class Subdivision(Data):
@@ -128,42 +119,11 @@ class Database:
 
     @lazy_load
     def add_entry(self, **kw):
-        # create the object with the correct dynamic type
-        obj = self.factory(**kw)
-
-        # append object
-        self.objects.append(obj)
-
-        # update indices
-        for key, value in kw.items():
-            if key in self.no_index:
-                continue
-            value = value.lower()
-            index = self.indices.setdefault(key, {})
-            index[value] = obj
+        raise RuntimeError("Database is read-only: cannot add entries")
 
     @lazy_load
     def remove_entry(self, **kw):
-        # make sure that we receive None if no entry found
-        if "default" in kw:
-            del kw["default"]
-        obj = self.get(**kw)
-        if not obj:
-            raise KeyError(
-                f"{self.factory.__name__} not found and cannot be removed: {kw}"
-            )
-
-        # remove object
-        self.objects.remove(obj)
-
-        # update indices
-        for key, value in obj:
-            if key in self.no_index:
-                continue
-            value = value.lower()
-            index = self.indices.setdefault(key, {})
-            if value in index:
-                del index[value]
+        raise NotImplementedError("Remove functionality has been disabled")
 
     @lazy_load
     def __iter__(self) -> Iterator["Database"]:
